@@ -32,7 +32,7 @@ class Settings:
     secret: str = field(default_factory=_secret)
     session_days: int = int(os.getenv("DZI_SESSION_DAYS", "14"))
     anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
-    anthropic_model: str = os.getenv("DZI_LLM_MODEL", "claude-sonnet-5-5")
+    anthropic_model: str = os.getenv("DZI_LLM_MODEL", "claude-opus-5-5")
     max_upload_mb: int = int(os.getenv("DZI_MAX_UPLOAD_MB", "25"))
     frontend_dir: Path = ROOT / "frontend"
     demo_on_start: bool = os.getenv("DZI_DEMO", "1") == "1"

@@ -64,6 +64,7 @@ def _fold(text: str) -> str:
     text = "".join(c for c in text if not unicodedata.combining(c))
     text = re.sub(r"[ً-ْـ]", "", text)  # harakat + tatweel
     text = text.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
+    text = text.replace("ئ", "ي").replace("ؤ", "و").replace("ء", "")
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
