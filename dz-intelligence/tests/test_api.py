@@ -1,0 +1,160 @@
+"""End-to-end tests: API + importer + every model on the synthetic demo store."""
+import io
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+os.environ["DZI_DEMO"] = "0"
+TMP = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = f"sqlite:///{TMP}/test.sqlite"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import db  # noqa: E402
+
+db.reset_engine(os.environ["DATABASE_URL"])
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture(scope="module")
+def auth(client):
+    r = client.post("/api/auth/register", json={"email": "owner@test.dz", "password": "password123",
+                                                "name": "Owner", "store_name": "Test", "with_demo_data": True})
+    assert r.status_code == 200, r.text
+    tok = r.json()["token"]
+    sid = r.json()["store_id"]
+    h = {"Authorization": f"Bearer {tok}"}
+    # demo data is loaded with the professional plan; upgrade to unlock every module
+    assert client.post(f"/api/stores/{sid}/plan", json={"plan": "business"}, headers=h).status_code == 200
+    return h, sid
+
+
+def test_health(client):
+    assert client.get("/api/health").json()["status"] == "ok"
+
+
+def test_auth_errors(client):
+    assert client.get("/api/me").status_code == 401
+    assert client.post("/api/auth/login", json={"email": "x@y.z", "password": "nope"}).status_code == 401
+    r = client.post("/api/auth/register", json={"email": "bad", "password": "password123"})
+    assert r.json()["error"] == "invalid_email"
+
+
+def test_overview(client, auth):
+    h, sid = auth
+    r = client.get(f"/api/stores/{sid}/overview?days=30", headers=h)
+    assert r.status_code == 200
+    k = r.json()["kpis"]["current"]
+    assert k["orders"] > 500 and 0.5 < k["delivery_rate"] < 0.95
+    assert "forecast" in r.json()
+
+
+def test_other_user_cannot_read_store(client, auth):
+    _, sid = auth
+    r = client.post("/api/auth/register", json={"email": "intruder@test.dz", "password": "password123"})
+    h2 = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert client.get(f"/api/stores/{sid}/overview", headers=h2).status_code == 404
+
+
+def test_plan_gating(client):
+    r = client.post("/api/auth/register", json={"email": "starter@test.dz", "password": "password123"})
+    h = {"Authorization": f"Bearer {r.json()['token']}"}
+    sid = r.json()["store_id"]
+    client.post(f"/api/stores/{sid}/plan", json={"plan": "starter"}, headers=h)
+    r = client.get(f"/api/stores/{sid}/forecast", headers=h)
+    assert r.status_code == 402 and r.json()["detail"]["plan"] == "professional"
+
+
+def test_forecast_beats_or_matches_naive(client, auth):
+    h, sid = auth
+    f = client.get(f"/api/stores/{sid}/forecast?horizon=14", headers=h).json()["store"]
+    m = f["metrics"]
+    assert m[f["model"]]["wape"] <= m["seasonal_naive"]["wape"]
+    assert len(f["forecast"]) == 14 and all(x["lower"] <= x["value"] <= x["upper"] for x in f["forecast"])
+
+
+def test_risk_model_learns(client, auth):
+    h, sid = auth
+    r = client.get(f"/api/stores/{sid}/risk", headers=h).json()
+    m = r["metrics"]["models"]
+    assert r["available"] and m[r["metrics"]["selected"].replace("logistic", "logistic_regression")]["auc"] > 0.62
+    assert m["historical_rate"]["auc"] == 0.5
+    assert r["orders"] and r["orders"][0]["reasons"]
+    s = client.post(f"/api/stores/{sid}/risk/score", headers=h,
+                    json={"wilaya": 7, "sku": "SW-FIT2", "total": 14000, "hour": 2, "delivery_type": "stopdesk"}).json()
+    assert 0 < s["risk"] < 1 and s["couriers"]
+
+
+def test_delivery_finds_planted_pattern(client, auth):
+    """The generator makes Sahara Express strong and Atlas weak in the south."""
+    h, sid = auth
+    d = client.get(f"/api/stores/{sid}/delivery", headers=h).json()
+    south = [r for r in d["recommendations"] if r["wilaya"] in (7, 30, 39, 47, 1, 8, 55)]
+    assert south and all(r["best"]["courier"] != "Atlas Livraison" for r in south)
+
+
+def test_segments_pricing_reviews_ads(client, auth):
+    h, sid = auth
+    seg = client.get(f"/api/stores/{sid}/customers", headers=h).json()
+    names = {s["segment"] for s in seg["segments"]}
+    assert {"loyal", "refusers", "new"} <= names
+    prof = client.get(f"/api/stores/{sid}/profit", headers=h).json()
+    ok = [p for p in prof["pricing"] if p["status"] == "ok"]
+    assert ok and all(-3.5 < p["elasticity"] < -0.3 for p in ok)
+    rev = client.get(f"/api/stores/{sid}/reviews", headers=h).json()
+    assert rev["lexicon_accuracy_vs_stars"] > 0.8
+    ads = client.get(f"/api/stores/{sid}/ads", headers=h).json()["campaigns"]
+    cheap = next(a for a in ads if a["campaign"] == "Broad - Cheap Clicks")
+    best = max(ads, key=lambda a: a["delivery_rate"] or 0)
+    assert cheap["delivery_rate"] < best["delivery_rate"] - 0.15
+
+
+def test_insights_and_assistant(client, auth):
+    h, sid = auth
+    ins = client.get(f"/api/stores/{sid}/insights?lang=ar", headers=h).json()
+    assert len(ins) >= 5 and {"critical", "warning", "opportunity"} & {i["severity"] for i in ins}
+    r = client.post(f"/api/stores/{sid}/assistant", headers=h, json={"question": "كم بعت هذا الأسبوع؟"}).json()
+    assert r["intents"] == ["sales"] and "طلب" in r["answer"]
+    r = client.post(f"/api/stores/{sid}/assistant", headers=h, json={"question": "Quel transporteur à Biskra ?"}).json()
+    assert "delivery" in r["intents"] and r["lang"] == "fr"
+
+
+def test_import_messy_csv_and_status_update(client, auth):
+    h, _ = auth
+    r = client.post("/api/stores", json={"name": "Second"}, headers=h)
+    sid = r.json()["id"]
+    csv = ("رقم الطلب;التاريخ;الحالة;الهاتف;الولاية;المنتج;الكمية;السعر\n"
+           "A-1;21/11/2026 20:10;livré;+213 555 12 34 56;Sétif;Montre;1;6 900\n"
+           "A-2;21/11/2026 23:40;en attente;0661234567;16 - Alger;Sac;2;2.200,00\n"
+           "A-3;22/11/2026;مرتجع;661234567;وهران;Montre;1;6900\n")
+    files = {"file": ("orders.csv", io.BytesIO(csv.encode("utf-8")), "text/csv")}
+    rep = client.post(f"/api/stores/{sid}/import", data={"kind": "orders"}, files=files, headers=h).json()
+    assert rep["created"] == 3, rep
+    ov = client.get(f"/api/stores/{sid}/overview?days=365", headers=h).json()
+    assert ov["kpis"]["current"]["orders"] >= 0
+    # re-import with a new status updates instead of duplicating
+    csv2 = "رقم الطلب;التاريخ;الحالة;الهاتف;الولاية;المنتج;الكمية;السعر\nA-2;21/11/2026 23:40;livré;0661234567;16;Sac;2;2200\n"
+    files = {"file": ("orders.csv", io.BytesIO(csv2.encode("utf-8")), "text/csv")}
+    rep = client.post(f"/api/stores/{sid}/import", data={"kind": "orders"}, files=files, headers=h).json()
+    assert rep["created"] == 0 and rep["updated"] == 1
+
+
+def test_normalizers():
+    from app.reference import normalize_phone, normalize_status, normalize_wilaya
+    assert normalize_wilaya("Bordj Bou Arréridj") == 34 and normalize_wilaya("قسنطينة") == 25
+    assert normalize_wilaya("16 - Alger") == 16 and normalize_wilaya("xyz") is None
+    assert normalize_phone("+213 6 61 23 45 67") == "0661234567" and normalize_phone("123") is None
+    assert normalize_status("Livrée") == "delivered" and normalize_status("مرتجع") == "returned"
+    assert normalize_status("Annulé") == "cancelled"
