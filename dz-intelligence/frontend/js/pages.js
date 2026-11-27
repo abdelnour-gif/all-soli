@@ -565,7 +565,7 @@
       e.preventDefault();
       try {
         const r = await api("/api/stores", { body: { name: new FormData(ns).get("name") } });
-        S.storeId = r.id; localStorage.setItem("dzi.store", JSON.stringify(r.id));
+        S.storeId = r.id; S.chat = []; localStorage.setItem("dzi.store", JSON.stringify(r.id));
         toast(t("saved")); location.hash = "#/data"; D.render();
       } catch (err) { toast(err.body?.error === "store_limit" ? (ar() ? "وصلت للحد الأقصى من المتاجر" : "Limite de boutiques atteinte") : t("error")); }
     };

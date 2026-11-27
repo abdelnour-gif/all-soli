@@ -121,15 +121,7 @@ def _load(store_id: int, now: datetime | None) -> StoreData:
         orders["main_category"] = ""
 
     orders = orders.sort_values("created_at").reset_index(drop=True)
-    # customer history known at order time (no leakage): previous final outcomes
-    orders["prev_orders"] = orders.groupby("phone").cumcount() if not orders.empty else 0
-    if not orders.empty:
-        g = orders.groupby("phone")
-        orders["prev_delivered"] = g["delivered"].cumsum() - orders["delivered"]
-        orders["prev_failed"] = g["failed"].cumsum() - orders["failed"]
-        orders.loc[orders["phone"].isna(), ["prev_orders", "prev_delivered", "prev_failed"]] = 0
-    else:
-        orders["prev_delivered"] = orders["prev_failed"] = 0
+    _customer_history(orders)
 
     spend = spend.merge(campaigns[["id", "name", "platform"]].rename(columns={"id": "campaign_id", "name": "campaign"}),
                         on="campaign_id", how="left")
@@ -139,6 +131,39 @@ def _load(store_id: int, now: datetime | None) -> StoreData:
         ref_now = max(pd.Timestamp(datetime.utcnow()), ref_now) if (pd.Timestamp(datetime.utcnow()) - ref_now).days < 3 else ref_now
     return StoreData(store=store, orders=orders, items=items, products=products, spend=spend,
                      campaigns=campaigns, reviews=reviews, now=pd.Timestamp(ref_now))
+
+
+OUTCOME_LAG_DAYS = 5  # failed orders carry no timestamp: assume the refusal is known ~5 days after ordering
+
+
+def _customer_history(orders: pd.DataFrame) -> None:
+    """Customer history *as it was known when each order was placed* (no look-ahead leakage).
+
+    prev_orders counts earlier orders; prev_delivered / prev_failed count only earlier orders whose
+    outcome was already known at that moment (delivered_at, or created_at + OUTCOME_LAG_DAYS for failures).
+    """
+    if orders.empty:
+        orders["prev_orders"] = orders["prev_delivered"] = orders["prev_failed"] = 0
+        return
+    orders["prev_orders"] = orders.groupby("phone").cumcount()
+    ev = orders[orders["is_final"] & orders["phone"].notna()][["phone", "created_at", "delivered_at", "delivered", "failed"]].copy()
+    if ev.empty:
+        orders["prev_delivered"] = orders["prev_failed"] = 0
+    else:
+        ev["known_at"] = ev["delivered_at"].where(ev["delivered"] == 1, ev["created_at"] + pd.Timedelta(days=OUTCOME_LAG_DAYS))
+        ev["known_at"] = ev["known_at"].fillna(ev["created_at"] + pd.Timedelta(days=OUTCOME_LAG_DAYS))
+        ev["known_at"] = ev["known_at"].astype("datetime64[ns]")
+        ev = ev.sort_values("known_at")
+        ev["cum_delivered"] = ev.groupby("phone")["delivered"].cumsum()
+        ev["cum_failed"] = ev.groupby("phone")["failed"].cumsum()
+        left = orders[["created_at", "phone"]].reset_index().dropna(subset=["phone"]).sort_values("created_at")
+        left["created_at"] = left["created_at"].astype("datetime64[ns]")
+        merged = pd.merge_asof(left, ev[["phone", "known_at", "cum_delivered", "cum_failed"]],
+                               left_on="created_at", right_on="known_at", by="phone", allow_exact_matches=False)
+        merged = merged.set_index("index")
+        orders["prev_delivered"] = merged["cum_delivered"].reindex(orders.index).fillna(0).astype(int)
+        orders["prev_failed"] = merged["cum_failed"].reindex(orders.index).fillna(0).astype(int)
+    orders.loc[orders["phone"].isna(), ["prev_orders", "prev_delivered", "prev_failed"]] = 0
 
 
 def safe_div(a, b, default=0.0):

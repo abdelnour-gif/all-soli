@@ -8,4 +8,5 @@ RUN mkdir -p data && useradd -m dzi && chown -R dzi /app
 USER dzi
 WORKDIR /app/backend
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --proxy-headers: real client IPs behind nginx/Traefik (rate limits are per IP)
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

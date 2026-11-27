@@ -223,3 +223,26 @@ def test_assistant_llm_path_and_fallback(client, auth, monkeypatch):
         assert kw["fallbacks"] == "default"
     finally:
         object.__setattr__(settings, "anthropic_api_key", "")
+
+
+def test_login_throttle_counts_only_failures(client):
+    client.post("/api/auth/register", json={"email": "busy@test.dz", "password": "password123"})
+    for _ in range(12):  # many successful logins never lock the account (demo account case)
+        assert client.post("/api/auth/login", json={"email": "busy@test.dz", "password": "password123"}).status_code == 200
+    codes = [client.post("/api/auth/login", json={"email": "busy@test.dz", "password": "wrong-pass"}).status_code for _ in range(9)]
+    assert codes[:8] == [401] * 8 and codes[8] == 429
+
+
+def test_status_reimport_keeps_courier_and_ignores_product_reference(client, auth):
+    h, _ = auth
+    r = client.post("/api/auth/register", json={"email": "keep@test.dz", "password": "password123"})
+    h2, sid = {"Authorization": f"Bearer {r.json()['token']}"}, r.json()["store_id"]
+    first = "N commande,Date,Statut,Téléphone,Wilaya,Transporteur,Référence produit,Produit,Prix\nK-1,2026-11-01,expédié,0555000111,16,Courier X,REF-9,Lampe,2900\n"
+    up = lambda txt: client.post(f"/api/stores/{sid}/import", data={"kind": "orders"}, headers=h2,
+                                 files={"file": ("o.csv", io.BytesIO(txt.encode()), "text/csv")}).json()
+    rep = up(first)
+    assert rep["created"] == 1 and rep["mapping"]["order_id"] == "N commande", rep
+    rep = up("N commande,Date,Statut\nK-1,2026-11-01,livré\n")
+    assert rep["updated"] == 1
+    rows = client.get(f"/api/stores/{sid}/orders", headers=h2).json()["rows"]
+    assert rows[0]["status"] == "delivered" and rows[0]["courier"] == "Courier X"

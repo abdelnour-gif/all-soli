@@ -144,14 +144,24 @@ _login_attempts: dict[str, list[float]] = {}
 _login_lock = threading.Lock()
 
 
-def _throttle(key: str, limit: int = 8, window: float = 300.0) -> None:
+def _throttle(key: str, limit: int = 8, window: float = 300.0, record: bool = True) -> None:
+    """Raise 429 when `key` already has `limit` hits in the window; optionally record a new hit."""
     now = datetime.utcnow().timestamp()
     with _login_lock:
+        if len(_login_attempts) > 50_000:  # bound memory
+            _login_attempts.clear()
         hits = [t for t in _login_attempts.get(key, []) if now - t < window]
         if len(hits) >= limit:
+            _login_attempts[key] = hits
             raise HTTPException(429, "too_many_attempts")
-        hits.append(now)
+        if record:
+            hits.append(now)
         _login_attempts[key] = hits
+
+
+def _record_failure(key: str) -> None:
+    with _login_lock:
+        _login_attempts.setdefault(key, []).append(datetime.utcnow().timestamp())
 
 
 @app.post("/api/auth/register")
@@ -168,10 +178,14 @@ def register(body: RegisterIn, request: Request):
 @app.post("/api/auth/login")
 def login(body: LoginIn, request: Request):
     email = body.email.strip().lower()
-    _throttle(f"login:{email}")
+    ip = request.client.host if request.client else "-"
+    key = f"login:{ip}:{email}"
+    # only failed attempts count, per IP + email, so nobody can lock out another user (or the demo)
+    _throttle(key, record=False)
     with db.tx() as c:
         user = c.execute(select(db.users).where(db.users.c.email == email)).mappings().first()
     if not user or not security.verify_password(body.password, user["password_hash"]):
+        _record_failure(key)
         raise HTTPException(401, "invalid_credentials")
     return {"token": security.create_session(user["id"])}
 

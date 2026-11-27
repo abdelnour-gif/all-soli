@@ -61,7 +61,7 @@
 
   function logout() {
     if (S.token) api("/api/auth/logout", { method: "POST" }).catch(() => {});
-    S.token = null; S.me = null; store.del("token");
+    S.token = null; S.me = null; S.chat = []; store.del("token");
     location.hash = "";
     render();
   }
@@ -233,7 +233,7 @@
       S.me = me; window.__wilayas = meta.wilayas; S.meta = meta;
     } catch { return; }
     if (!S.me.stores.length) { S.storeId = null; }
-    else if (!S.me.stores.find((s) => s.id === S.storeId)) { S.storeId = S.me.stores[0].id; store.set("store", S.storeId); }
+    else if (!S.me.stores.find((s) => s.id === S.storeId)) { S.storeId = S.me.stores[0].id; S.chat = []; store.set("store", S.storeId); }
     const st = currentStore();
     const feats = new Set(st ? st.features : []);
     const route = (location.hash.replace("#/", "") || "dashboard").split("?")[0];
@@ -263,7 +263,7 @@
     $("#menuBtn").onclick = () => $("#sidebar").classList.toggle("open");
     $("#langSeg").onclick = (e) => { const l = e.target.dataset.l; if (l) { setLang(l); render(); } };
     const sel = $("#storeSel");
-    if (sel) sel.onchange = () => { S.storeId = Number(sel.value); store.set("store", S.storeId); render(); };
+    if (sel) sel.onchange = () => { S.storeId = Number(sel.value); S.chat = []; store.set("store", S.storeId); render(); };
     $("#sidebar").addEventListener("click", (e) => { if (e.target.closest("a")) $("#sidebar").classList.remove("open"); });
     const page = PAGES[route] || PAGES.dashboard;
     const view = $("#view");

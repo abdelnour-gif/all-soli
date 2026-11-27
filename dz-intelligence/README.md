@@ -18,6 +18,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - الحساب التجريبي: `demo@dz-intelligence.app` / `demo1234`، للقراءة فقط.
 - توثيق الـ API التفاعلي: `http://localhost:8000/api/docs`
 
+خلف خادم وسيط (nginx) أضف `--proxy-headers --forwarded-allow-ips '*'` ليصل عنوان الزائر الحقيقي (حدود المحاولات تُحسب لكل عنوان).
+
 ### Docker (مع PostgreSQL)
 
 ```bash

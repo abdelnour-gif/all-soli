@@ -13,7 +13,7 @@ from datetime import datetime
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 
 from .. import db
 from ..reference import _fold, normalize_phone, normalize_status, normalize_wilaya
@@ -70,6 +70,10 @@ REVIEW_FIELDS = {
 }
 
 
+_NOT_PRODUCT_FIELDS = {"order_id", "line_total", "date", "status", "customer_name"}
+_PRODUCT_WORDS = re.compile(r"produit|product|article|sku|item|منتج|سلعه")
+
+
 class ImportError_(ValueError):
     pass
 
@@ -107,7 +111,9 @@ def map_columns(df: pd.DataFrame, fields: dict[str, list[str]]) -> dict[str, str
             for col, fc in cols.items():
                 if col in used:
                     continue
-                hit = fc in folded if exact else any(len(a) > 3 and a in fc for a in folded)
+                if not exact and field in _NOT_PRODUCT_FIELDS and _PRODUCT_WORDS.search(fc):
+                    continue  # "Référence produit" must not become the order id / order total
+                hit = fc in folded if exact else any(len(a) > 3 and re.search(rf"(?:^|\s)(?:ال)?{re.escape(a)}(?:\s|$)", fc) for a in folded)
                 if hit:
                     mapping[field] = col
                     used.add(col)
@@ -150,7 +156,8 @@ def _slug(text: str) -> str:
 def import_orders(store_id: int, df: pd.DataFrame, filename: str = "") -> dict:
     mapping = map_columns(df, ORDER_FIELDS)
     missing = [f for f in ("order_id", "date") if f not in mapping]
-    if "product_name" not in mapping and "product_sku" not in mapping:
+    status_only = "product_name" not in mapping and "product_sku" not in mapping
+    if status_only and "status" not in mapping:
         missing.append("product_name")
     if missing:
         raise ImportError_(f"Missing required columns: {', '.join(missing)}. Found: {', '.join(df.columns)}")
@@ -199,6 +206,12 @@ def import_orders(store_id: int, df: pd.DataFrame, filename: str = "") -> dict:
         report["warnings"].append(f"{int(bad_phone)} rows with invalid phone number")
 
     with db.tx() as c:
+        if status_only:  # e.g. a courier's status export: update known orders, never invent products
+            existing_ids = set(c.execute(select(db.orders.c.external_id).where(db.orders.c.store_id == store_id)).scalars())
+            unknown = ~clean["order_id"].isin(existing_ids)
+            if unknown.any():
+                report["warnings"].append(f"{int(unknown.sum())} rows skipped: unknown orders and no product column")
+            clean = clean[~unknown]
         product_ids = _upsert_products(c, store_id, clean)
         customer_ids = _upsert_customers(c, store_id, clean)
         campaign_ids = _upsert_campaigns(c, store_id, clean["campaign"])
@@ -244,8 +257,10 @@ def import_orders(store_id: int, df: pd.DataFrame, filename: str = "") -> dict:
         if updates:
             from sqlalchemy import bindparam
             stmt = (update(db.orders).where(db.orders.c.id == bindparam("_id"))
-                    .values(status=bindparam("status"), courier=bindparam("courier"),
-                            delivered_at=bindparam("delivered_at")))
+                    .values(status=bindparam("status"),
+                            # keep what is stored when the new file / payload does not carry the field
+                            courier=func.coalesce(bindparam("courier"), db.orders.c.courier),
+                            delivered_at=func.coalesce(bindparam("delivered_at"), db.orders.c.delivered_at)))
             for chunk in _chunks([{"_id": i, **row} for i, row in updates], 1000):
                 c.execute(stmt, chunk)
         report.update(created=len(new_orders), updated=len(updates))
