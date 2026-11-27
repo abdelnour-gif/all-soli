@@ -186,3 +186,40 @@ def test_orders_explorer_and_customer_profile(client, auth):
     prof = client.get(f"/api/stores/{sid}/customers/{phone}", headers=h).json()
     assert prof["segment"] in {"refusers", "lost", "loyal", "at_risk", "promising", "new", "champions"}
     assert client.get(f"/api/stores/{sid}/customers/0000000000", headers=h).status_code == 404
+
+
+def test_assistant_llm_path_and_fallback(client, auth, monkeypatch):
+    """With an API key the assistant asks Claude to phrase the answer from the computed facts;
+    on refusal or error it silently falls back to the deterministic answer."""
+    import types
+    import anthropic
+    from app.config import settings
+    h, sid = auth
+    calls = []
+
+    class FakeMessages:
+        def __init__(self, mode):
+            self.mode = mode
+
+        def create(self, **kw):
+            calls.append(kw)
+            if self.mode == "error":
+                raise anthropic.APIConnectionError(request=None)
+            block = types.SimpleNamespace(type="text", text="LLM ANSWER")
+            return types.SimpleNamespace(stop_reason="refusal" if self.mode == "refusal" else "end_turn", content=[block])
+
+    def fake_client(mode):
+        return lambda **kw: types.SimpleNamespace(beta=types.SimpleNamespace(messages=FakeMessages(mode)))
+
+    object.__setattr__(settings, "anthropic_api_key", "test-key")
+    try:
+        for mode, expected in (("ok", "llm"), ("refusal", "engine"), ("error", "engine")):
+            monkeypatch.setattr(anthropic, "Anthropic", fake_client(mode))
+            r = client.post(f"/api/stores/{sid}/assistant", headers=h, json={"question": "ما الربح الصافي هذا الشهر؟"}).json()
+            assert r["source"] == expected, (mode, r)
+            assert (r["answer"] == "LLM ANSWER") == (expected == "llm")
+        kw = calls[0]
+        assert kw["model"] == settings.anthropic_model and "<facts>" in kw["messages"][-1]["content"]
+        assert kw["fallbacks"] == "default"
+    finally:
+        object.__setattr__(settings, "anthropic_api_key", "")

@@ -235,3 +235,17 @@ pre.code { background: var(--bg); border: 1px solid var(--line-soft); padding: 1
 }
 .btn svg { width: 18px; height: 18px; flex: none; }
 #cust .card, .card { scroll-margin-top: 90px; }
+
+/* ---------------- print (reports) */
+@media print {
+  :root { --bg: #fff; --bg-2: #f6f7fb; --panel: #fff; --panel-2: #f1f2f8; --line: #d9dceb; --line-soft: #e6e8f2; --text: #111427; --muted: #4a5172; --faint: #6b7192; color-scheme: light; }
+  body { background: #fff; }
+  .sidebar, .topbar, .no-print, .tooltip, .toast { display: none !important; }
+  .shell { display: block; }
+  .content { padding: 0; }
+  .card { break-inside: avoid; box-shadow: none; }
+  .report .g-4 { grid-template-columns: repeat(4, 1fr); }
+  .report .g-2 { grid-template-columns: 1fr 1fr; }
+  a { color: inherit; }
+}
+.report { display: grid; gap: 16px; }

@@ -251,7 +251,7 @@
       <main class="main">
         <header class="topbar">
           <button class="btn ghost menu-btn" id="menuBtn" aria-label="menu">${ICONS.menu}</button>
-          <div><h1 id="pageTitle">${t(route)}</h1><div class="sub hide-sm">${esc(st ? st.name : "")}${S.me.is_demo ? " · " + t("demo_ro") : ""}</div></div>
+          <div><h1 id="pageTitle">${t(route === "report" ? "report_title" : route)}</h1><div class="sub hide-sm">${esc(st ? st.name : "")}${S.me.is_demo ? " · " + t("demo_ro") : ""}</div></div>
           <div class="spacer"></div>
           ${S.me.stores.length > 1 ? `<select class="select hide-sm" id="storeSel">${S.me.stores.map((s) => `<option value="${s.id}" ${s.id === S.storeId ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>` : ""}
           <div class="seg" id="langSeg"><button data-l="ar" class="${S.lang === "ar" ? "on" : ""}">ع</button><button data-l="fr" class="${S.lang === "fr" ? "on" : ""}">FR</button></div>
@@ -325,6 +325,7 @@
       const final = (c.delivered_orders + c.returned_orders + c.cancelled_orders) || 1;
       view.innerHTML = `
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${periodSeg(draw)}<span class="spacer" style="flex:1"></span>
+          <a class="btn sm" href="#/report">🖨 ${S.lang === "ar" ? "تقرير للطباعة" : "Rapport imprimable"}</a>
           <a class="btn sm" href="/api/stores/${S.storeId}/report.csv?days=${days}" id="csvLink">⬇ ${t("report")}</a></div>
         <div class="grid g-4">
           ${kpiCard(t("sales"), money(c.gross_sales), delta(ch.gross_sales), series.map((d) => d.sales))}

@@ -493,6 +493,49 @@
       ${m.risk ? card(t("drivers"), Charts.hbars(m.risk.importance.map((x) => ({ label: fname(x.feature), value: x.importance, display: Math.round(x.importance * 100) + "%" })), { labelW: "130px" })) : ""}`;
   };
 
+  // ------------------------------------------------------------------ printable report
+  PAGES.report = async (view) => {
+    const days = S.days;
+    const has = (f) => (D.currentStore()?.features || []).includes(f);
+    const [ov, ins, pr, ads, dl] = await Promise.all([
+      sapi(`/overview?days=${days}&lang=${S.lang}`), sapi(`/insights?lang=${S.lang}`).catch(() => []),
+      sapi(`/profit?days=${days}`).catch(() => null), has("ads") ? sapi(`/ads?days=${days}`).catch(() => null) : null,
+      has("delivery") ? sapi(`/delivery?lang=${S.lang}`).catch(() => null) : null]);
+    if (!ov.has_data) { view.innerHTML = emptyView(); return; }
+    const c = ov.kpis.current, ch = ov.kpis.change;
+    const asOf = String(ov.as_of).slice(0, 10);
+    const st = D.currentStore();
+    view.innerHTML = `
+      <div class="no-print" style="display:flex;gap:10px;align-items:center">${periodSeg(() => PAGES.report(view))}<span style="flex:1"></span>
+        <button class="btn primary" onclick="window.print()">🖨 ${ar() ? "طباعة / حفظ PDF" : "Imprimer / PDF"}</button></div>
+      <div class="report">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--brand);padding-bottom:12px">
+          <div><div class="faint" style="font-size:12px">DZ Intelligence</div><h2 style="font-size:24px">${ar() ? "تقرير أداء المتجر" : "Rapport de performance"}</h2>
+            <div class="muted">${esc(st ? st.name : "")}</div></div>
+          <div class="muted num" style="text-align:end">${ar() ? "آخر" : "Derniers"} ${days} ${ar() ? "يوم" : "jours"}<br>${ar() ? "حتى" : "au"} ${asOf}</div></div>
+        <div class="grid g-4" style="margin-top:16px">
+          ${mini(t("sales"), money(c.gross_sales) + " " + delta(ch.gross_sales))}${mini(t("orders"), num(c.orders) + " " + delta(ch.orders))}
+          ${mini(t("delivery_rate"), pct(c.delivery_rate) + " " + delta(ch.delivery_rate, false, true))}${mini(t("net_profit"), money(c.net_profit) + " " + delta(ch.net_profit))}
+        </div>
+        ${pr ? card(t("waterfall"), table([ar() ? "البند" : "Poste", { t: ar() ? "المبلغ" : "Montant", r: 1 }],
+          pr.waterfall.steps.map((x) => `<tr><td>${t("w_" + x.key)}</td><td class="r ${x.value < 0 ? "down" : ""}">${money(x.value)}</td></tr>`)
+          .concat([`<tr><td><b>${t("w_net")}</b></td><td class="r"><b>${money(pr.waterfall.net_profit)}</b></td></tr>`]))) : ""}
+        ${card(ar() ? "التوصيات ذات الأولوية" : "Recommandations prioritaires", `<ol style="margin:0;padding-inline-start:20px;display:grid;gap:10px">${ins.slice(0, 8).map((i) =>
+          `<li><b>${esc(i.title)}</b><div class="muted" style="font-size:13px">${esc(i.body)}</div><div style="font-size:13px">${esc(i.action)}</div></li>`).join("")}</ol>`)}
+        <div class="grid g-2">
+          ${card(t("top_products"), table([t("product"), { t: t("units"), r: 1 }, { t: t("sales"), r: 1 }, { t: t("delivery_rate"), r: 1 }],
+            ov.top_products.map((p) => `<tr><td>${esc(p.name)}</td><td class="r">${num(p.units)}</td><td class="r">${money(p.sales)}</td><td class="r">${pct(p.delivery_rate)}</td></tr>`)))}
+          ${card(t("top_wilayas"), table([t("wilaya"), { t: t("orders"), r: 1 }, { t: t("delivery_rate"), r: 1 }, { t: t("net_profit"), r: 1 }],
+            ov.wilayas.slice(0, 8).map((w) => `<tr><td>${esc(w.name)}</td><td class="r">${num(w.orders)}</td><td class="r">${pct(w.delivery_rate)}</td><td class="r">${money(w.profit)}</td></tr>`)))}
+        </div>
+        ${ads && ads.campaigns.length ? card(t("campaigns"), table([ar() ? "الحملة" : "Campagne", { t: t("spend"), r: 1 }, { t: t("delivery_rate"), r: 1 }, { t: t("real_roas"), r: 1 }, { t: t("net_profit"), r: 1 }],
+          ads.campaigns.filter((x) => x.spend > 0).map((x) => `<tr><td>${esc(x.campaign)}</td><td class="r">${money(x.spend)}</td><td class="r">${pct(x.delivery_rate)}</td><td class="r">×${num(x.real_roas, 1)}</td><td class="r">${money(x.net_profit)}</td></tr>`))) : ""}
+        ${dl ? card(t("couriers_perf"), table([t("courier"), { t: t("orders"), r: 1 }, { t: t("delivery_rate"), r: 1 }, { t: t("avg_days"), r: 1 }, { t: t("returns_cost"), r: 1 }],
+          dl.couriers.map((x) => `<tr><td>${esc(x.courier)}</td><td class="r">${num(x.orders)}</td><td class="r">${pct(x.delivery_rate)}</td><td class="r">${num(x.avg_days, 1)}</td><td class="r">${money(x.returns_cost)}</td></tr>`))) : ""}
+        <p class="note">${ar() ? "الربح الصافي = المبيعات المسلّمة + رسوم التوصيل المحصّلة − تكلفة السلع − التوصيل − تكلفة المرتجعات − الإعلانات." : "Profit net = ventes livrées + frais de port encaissés − coût marchandises − livraison − retours − publicité."}</p>
+      </div>`;
+  };
+
   // ------------------------------------------------------------------ settings
   PAGES.settings = async (view) => {
     const st = await sapi("");
