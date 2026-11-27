@@ -1,0 +1,5 @@
+data/*.sqlite*
+data/.secret
+__pycache__/
+*.pyc
+.pytest_cache/
