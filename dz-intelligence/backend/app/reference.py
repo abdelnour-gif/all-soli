@@ -101,7 +101,7 @@ def normalize_wilaya(value) -> int | None:
     text = str(value).strip()
     if not text or text.lower() == "nan":
         return None
-    m = re.match(r"^\s*(\d{1,2})(?:\.0)?\b", text)
+    m = re.match(r"^\s*(?:DZ[-_ ]?)?(\d{1,2})(?:\.0)?\b", text, re.I)
     if m and 1 <= int(m.group(1)) <= 58:
         return int(m.group(1))
     key = _fold(text)

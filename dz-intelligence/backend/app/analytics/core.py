@@ -63,7 +63,10 @@ def kpis(data: StoreData, days: int = 30) -> dict:
     cur = _summary(window(data, days), float(spend_window(data, days)["spend"].sum()), fee)
     prev = _summary(window(data, days, days), float(spend_window(data, days, days)["spend"].sum()), fee)
     change = {}
-    for k, v in cur.items():
+    first = data.orders["created_at"].min() if not data.orders.empty else None
+    prev_start = data.now.normalize() + pd.Timedelta(days=1) - pd.Timedelta(days=2 * days)
+    comparable = first is not None and first <= prev_start + pd.Timedelta(days=max(1, days // 10))
+    for k, v in (cur.items() if comparable else []):
         pv = prev.get(k)
         if isinstance(v, (int, float)) and pv:
             change[k] = (v - pv) / abs(pv) if k != "delivery_rate" else v - pv
