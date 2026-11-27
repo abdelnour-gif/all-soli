@@ -122,6 +122,7 @@ def generate(days: int = 365, end: date | None = None, seed: int = 7, base_order
 
     customers: list[tuple[str, str, int]] = []  # phone, name, wilaya
     history: dict[str, list[int]] = {}  # phone -> outcomes (1 delivered, 0 failed)
+    good: list[tuple[str, str, int]] = []  # customers with a delivered order
     rows = []
     order_no = 10000
     for i in range(days):
@@ -132,8 +133,12 @@ def generate(days: int = 365, end: date | None = None, seed: int = 7, base_order
         n = rng.poisson(lam)
         for _ in range(n):
             order_no += 1
-            repeat = customers and rng.random() < 0.22
-            if repeat:
+            repeat = customers and rng.random() < 0.3
+            if repeat and good and rng.random() < 0.8:
+                # satisfied, recent customers are the ones who come back
+                pool = good[-1200:]
+                phone, name, wil = pool[int(rng.integers(0, len(pool)))]
+            elif repeat:
                 phone, name, wil = customers[int(rng.integers(0, len(customers)))]
             else:
                 wil = int(rng.choice(wil_codes, p=wil_p))
@@ -196,6 +201,8 @@ def generate(days: int = 365, end: date | None = None, seed: int = 7, base_order
                 status = "cancelled" if rng.random() < 0.35 else "returned"
             if status in ("delivered", "returned", "cancelled"):
                 history.setdefault(phone, []).append(1 if status == "delivered" else 0)
+            if status == "delivered":
+                good.append((phone, name, wil))
 
             for (sku, pname, cat, unit, cost, _, _), q in zip(lines, qty):
                 rows.append({
