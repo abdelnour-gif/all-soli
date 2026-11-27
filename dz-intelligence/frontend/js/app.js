@@ -328,7 +328,7 @@
         <div class="grid g-4">
           ${kpiCard(t("sales"), money(c.gross_sales), delta(ch.gross_sales), series.map((d) => d.sales))}
           ${kpiCard(t("orders"), num(c.orders), delta(ch.orders), series.map((d) => d.orders))}
-          ${kpiCard(t("delivery_rate"), pct(c.delivery_rate), delta(ch.delivery_rate, false, true), series.map((d) => d.delivered / Math.max(d.delivered + d.failed, 1)))}
+          ${kpiCard(t("delivery_rate"), pct(c.delivery_rate), delta(ch.delivery_rate, false, true), series.slice(0, -5).map((d) => d.delivered / Math.max(d.delivered + d.failed, 1)))}
           ${kpiCard(t("net_profit"), money(c.net_profit), delta(ch.net_profit), series.map((d) => d.profit))}
         </div>
         <div class="grid g-4">

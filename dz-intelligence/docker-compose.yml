@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dzi
+      POSTGRES_PASSWORD: dzi
+      POSTGRES_DB: dzi
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dzi"]
+      interval: 5s
+      retries: 10
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://dzi:dzi@db/dzi
+      DZI_SECRET: change-me-in-production
+      DZI_DEMO: "1"
+      # ANTHROPIC_API_KEY: ""   # optional: lets Claude phrase the assistant's answers
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  pgdata:

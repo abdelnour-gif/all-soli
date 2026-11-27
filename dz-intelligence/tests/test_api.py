@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 os.environ["DZI_DEMO"] = "0"
 TMP = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{TMP}/test.sqlite"
+os.environ["DATABASE_URL"] = os.getenv("DZI_TEST_DB", f"sqlite:///{TMP}/test.sqlite")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
