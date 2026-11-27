@@ -83,10 +83,11 @@
     data: I('<ellipse cx="12" cy="5.5" rx="8" ry="2.8"/><path d="M4 5.5v6c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8v-6M4 11.5v6c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8v-6"/>'),
     settings: I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'),
     models: I('<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'),
+    orders: I('<path d="M6 3h12l1 4H5z"/><path d="M5 7v12a2 2 0 002 2h10a2 2 0 002-2V7"/><path d="M9 11h6M9 15h4"/>'),
     menu: I('<path d="M4 6h16M4 12h16M4 18h16"/>'),
   };
   const ROUTES = [
-    { group: "nav_main", items: [["dashboard", "overview"], ["assistant", "assistant"]] },
+    { group: "nav_main", items: [["dashboard", "overview"], ["orders", "overview"], ["assistant", "assistant"]] },
     { group: "nav_ai", items: [["forecast", "forecast"], ["risk", "risk"], ["delivery", "delivery"], ["customers", "customers"], ["profit", "profit"]] },
     { group: "nav_ops", items: [["products", "products"], ["ads", "ads"], ["wilayas", "wilayas"], ["reviews", "reviews"]] },
     { group: "nav_admin", items: [["data", "import"], ["models", "models"], ["settings", null]] },

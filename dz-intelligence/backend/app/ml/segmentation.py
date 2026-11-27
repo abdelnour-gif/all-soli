@@ -139,12 +139,9 @@ def customer_profile(data: StoreData, phone: str) -> dict | None:
     t = rfm_table(data)
     if phone not in t.index:
         return None
-    seg = segment(data)
     r = t.loc[phone]
     o = data.orders[data.orders["phone"] == phone].sort_values("created_at", ascending=False)
-    label = None
-    if seg.get("available"):
-        label = next((c["segment"] for c in seg["customers"] if c["phone"] == phone), None)
+    label = rule_segments(t).loc[phone] if len(t) >= 30 else None
     return {"phone": phone, "name": r["name"], "orders": int(r["orders"]), "delivered": int(r["delivered"]),
             "failed": int(r["failed"]), "monetary": float(r["monetary"]), "recency": int(r["recency"]),
             "segment": label, "history": [{"id": x["external_id"], "date": x["created_at"].isoformat(), "status": x["status"],

@@ -234,3 +234,4 @@ pre.code { background: var(--bg); border: 1px solid var(--line-soft); padding: 1
   .topbar .hide-sm { display: none; }
 }
 .btn svg { width: 18px; height: 18px; flex: none; }
+#cust .card, .card { scroll-margin-top: 90px; }

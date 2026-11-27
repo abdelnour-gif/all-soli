@@ -158,3 +158,31 @@ def test_normalizers():
     assert normalize_phone("+213 6 61 23 45 67") == "0661234567" and normalize_phone("123") is None
     assert normalize_status("Livrée") == "delivered" and normalize_status("مرتجع") == "returned"
     assert normalize_status("Annulé") == "cancelled"
+
+
+def test_excel_import_and_store_limit(client):
+    r = client.post("/api/auth/register", json={"email": "xlsx@test.dz", "password": "password123"})
+    h = {"Authorization": f"Bearer {r.json()['token']}"}
+    sid = r.json()["store_id"]
+    df = pd.DataFrame({"N commande": ["X1", "X2"], "Date": ["2026-11-01 10:00", "2026-11-02 21:30"],
+                       "Statut": ["Livré", "Retourné"], "Téléphone": ["0555000111", "0666000222"],
+                       "Wilaya": ["Oran", "Béjaïa"], "Produit": ["Lampe", "Lampe"], "Prix": [2900, 2900]})
+    buf = io.BytesIO()
+    df.to_excel(buf, index=False)
+    files = {"file": ("orders.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+    rep = client.post(f"/api/stores/{sid}/import", data={"kind": "orders"}, files=files, headers=h).json()
+    assert rep["created"] == 2 and not rep["warnings"], rep
+    # professional plan: only one store allowed
+    assert client.post("/api/stores", json={"name": "Second"}, headers=h).status_code == 403
+
+
+def test_orders_explorer_and_customer_profile(client, auth):
+    h, sid = auth
+    r = client.get(f"/api/stores/{sid}/orders?status=returned&size=10", headers=h).json()
+    assert r["total"] > 100 and all(o["status"] == "returned" for o in r["rows"])
+    phone = r["rows"][0]["phone"]
+    by_phone = client.get(f"/api/stores/{sid}/orders?q={phone}", headers=h).json()
+    assert by_phone["total"] >= 1 and all(o["phone"] == phone for o in by_phone["rows"])
+    prof = client.get(f"/api/stores/{sid}/customers/{phone}", headers=h).json()
+    assert prof["segment"] in {"refusers", "lost", "loyal", "at_risk", "promising", "new", "champions"}
+    assert client.get(f"/api/stores/{sid}/customers/0000000000", headers=h).status_code == 404

@@ -55,6 +55,60 @@
   };
   const mini = (label, html) => `<div class="card"><div class="muted" style="font-size:12px">${label}</div><div style="margin-top:6px;font-weight:600;font-size:17px">${html}</div></div>`;
 
+  // ------------------------------------------------------------------ orders
+  PAGES.orders = async (view) => {
+    const st = { status: "", wilaya: "", courier: "", q: "", page: 1 };
+    let couriers = null;
+    const draw = async () => {
+      const qs = new URLSearchParams(Object.entries(st).filter(([, v]) => v !== "" && v != null)).toString();
+      const r = await sapi(`/orders?${qs}&size=25`);
+      couriers = couriers || r.couriers;
+      const pages = Math.max(1, Math.ceil(r.total / r.size));
+      const body = table([ar() ? "الطلب" : "Commande", ar() ? "التاريخ" : "Date", t("customer"), t("wilaya"), t("courier"), t("product"), { t: t("total"), r: 1 }, t("status")],
+        r.rows.map((o) => `<tr><td class="num">${esc(o.external_id)}</td><td class="num faint">${esc(String(o.created_at).slice(0, 16).replace("T", " "))}</td>
+          <td>${esc(o.customer || "—")}${o.phone ? `<div><a href="#" class="num" data-phone="${esc(o.phone)}" style="font-size:12px">${esc(o.phone)}</a></div>` : ""}</td>
+          <td>${esc(wname(o.wilaya))}</td><td>${esc(o.courier)}<div class="faint" style="font-size:11px">${o.delivery_type === "stopdesk" ? t("stopdesk") : t("home")}</div></td>
+          <td class="num">${esc(o.product)}${o.items > 1 ? ` <span class="faint">+${o.items - 1}</span>` : ""}<div class="faint" style="font-size:11px">${esc(o.campaign || o.source || "")}</div></td>
+          <td class="r">${money(o.total)}</td><td>${statusBadge(o.status)}</td></tr>`));
+      view.innerHTML = `
+        <div class="card"><form id="flt" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+          <label class="field" style="flex:1;min-width:180px">${ar() ? "بحث (رقم الطلب، الهاتف، الاسم)" : "Recherche (n°, téléphone, nom)"}<input class="input" name="q" value="${esc(st.q)}"></label>
+          <label class="field">${t("status")}<select class="select" name="status"><option value="">${ar() ? "الكل" : "Tous"}</option>${["pending", "confirmed", "shipped", "delivered", "returned", "cancelled"].map((x) => `<option value="${x}" ${st.status === x ? "selected" : ""}>${t("s_" + x)}</option>`).join("")}</select></label>
+          <label class="field">${t("wilaya")}<select class="select" name="wilaya"><option value="">${ar() ? "الكل" : "Toutes"}</option>${(window.__wilayas || []).map((w) => `<option value="${w.code}" ${String(st.wilaya) === String(w.code) ? "selected" : ""}>${w.code} - ${esc(ar() ? w.ar : w.fr)}</option>`).join("")}</select></label>
+          <label class="field">${t("courier")}<select class="select" name="courier"><option value="">${ar() ? "الكل" : "Tous"}</option>${couriers.map((c) => `<option ${st.courier === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+          <button class="btn primary">${ar() ? "تصفية" : "Filtrer"}</button></form></div>
+        <div id="cust"></div>
+        ${card(`${t("orders")} <span class="faint num" style="font-weight:400">(${r.total.toLocaleString("en")})</span>`, body
+          + `<div style="display:flex;gap:10px;justify-content:center;align-items:center;margin-top:12px">
+              <button class="btn sm" id="prev" ${st.page <= 1 ? "disabled" : ""}>${ar() ? "السابق" : "Préc."}</button>
+              <span class="num faint">${st.page} / ${pages}</span>
+              <button class="btn sm" id="next" ${st.page >= pages ? "disabled" : ""}>${ar() ? "التالي" : "Suiv."}</button></div>`)}`;
+      $("#flt").onsubmit = (e) => { e.preventDefault(); Object.assign(st, Object.fromEntries(new FormData(e.target).entries()), { page: 1 }); draw(); };
+      $("#prev").onclick = () => { st.page--; draw(); };
+      $("#next").onclick = () => { st.page++; draw(); };
+      view.querySelectorAll("[data-phone]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); showCustomer(a.dataset.phone); }));
+    };
+    async function showCustomer(phone) {
+      const box = $("#cust");
+      try {
+        const c = await sapi(`/customers/${encodeURIComponent(phone)}`);
+        box.innerHTML = card(`${esc(c.name || phone)} <span class="faint num" style="font-weight:400">${esc(phone)}</span>`,
+          `<div class="grid g-3"><div><dl class="kv"><dt>${t("orders")}</dt><dd>${c.orders}</dd><dt>${t("delivered")}</dt><dd class="up">${c.delivered}</dd>
+            <dt>${ar() ? "مرفوضة" : "Refusées"}</dt><dd class="${c.failed ? "down" : ""}">${c.failed}</dd><dt>${t("value")}</dt><dd>${money(c.monetary)}</dd>
+            <dt>${ar() ? "الشريحة" : "Segment"}</dt><dd>${c.segment ? t("seg_" + c.segment) : "—"}</dd></dl></div>
+            <div style="grid-column:span 2">${table([ar() ? "الطلب" : "Cmd", ar() ? "التاريخ" : "Date", t("product"), { t: t("total"), r: 1 }, t("status")],
+              c.history.map((h) => `<tr><td class="num">${esc(h.id)}</td><td class="num faint">${esc(h.date.slice(0, 10))}</td><td class="num">${esc(h.product)}</td><td class="r">${money(h.total)}</td><td>${statusBadge(h.status)}</td></tr>`))}
+            ${c.recommendations.length ? `<p class="muted" style="margin-bottom:4px">${ar() ? "اقترح عليه:" : "À lui proposer :"}</p>${c.recommendations.map((x) => `<span class="chip">${esc(x.name)}</span>`).join("")}` : ""}</div></div>`,
+          `<button class="btn sm ghost" id="closeCust">✕</button>`);
+        $("#closeCust").onclick = () => (box.innerHTML = "");
+        box.scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (err) {
+        toast(err.status === 402 ? t("locked_title") : t("error"));
+      }
+    }
+    await draw();
+  };
+
   // ------------------------------------------------------------------ risk
   PAGES.risk = async (view) => {
     const r = await sapi("/risk");
@@ -451,12 +505,26 @@
             <p class="note" style="margin:0">${ar() ? "المبلغ الذي تدفعه لشركة التوصيل عند إرجاع طرد؛ يدخل في حساب الربح الحقيقي." : "Montant payé au transporteur pour un colis retourné ; utilisé dans le profit réel."}</p>
             <button class="btn primary" ${S.me.is_demo ? "disabled" : ""}>${t("save")}</button></form>`)}
         ${card(t("plan"), `<div class="grid g-3" id="plans">${D.planCards(meta.plans, st.plan)}</div><p class="note">${t("plans_note")}</p>`)}
-      </div>`;
+      </div>
+      ${st.features.includes("multi_store") && !S.me.is_demo ? card(ar() ? "متاجري" : "Mes boutiques", `
+        <div class="table-wrap"><table><tbody>${S.me.stores.map((x) => `<tr><td>${esc(x.name)}</td><td class="faint">#${x.id}</td><td>${x.id === S.storeId ? badge("b-brand", ar() ? "الحالي" : "Actuelle") : ""}</td></tr>`).join("")}</tbody></table></div>
+        <form id="newStore" style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input class="input" name="name" required maxlength="120" placeholder="${ar() ? "اسم المتجر الجديد" : "Nom de la nouvelle boutique"}" style="flex:1;min-width:200px">
+        <button class="btn primary">${ar() ? "إضافة متجر" : "Ajouter"}</button></form>
+        <p class="note">${ar() ? `حتى ${meta.plans.business.stores} متاجر في خطة Business.` : `Jusqu'à ${meta.plans.business.stores} boutiques avec l'offre Business.`}</p>`) : ""}`;
     $("#stForm").onsubmit = async (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target).entries());
       try { await sapi("", { method: "PATCH", body: { name: f.name, return_fee: Number(f.return_fee) } }); toast(t("saved")); D.render(); }
       catch { toast(t("error")); }
+    };
+    const ns = $("#newStore");
+    if (ns) ns.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api("/api/stores", { body: { name: new FormData(ns).get("name") } });
+        S.storeId = r.id; localStorage.setItem("dzi.store", JSON.stringify(r.id));
+        toast(t("saved")); location.hash = "#/data"; D.render();
+      } catch (err) { toast(err.body?.error === "store_limit" ? (ar() ? "وصلت للحد الأقصى من المتاجر" : "Limite de boutiques atteinte") : t("error")); }
     };
     $("#plans").onclick = async (e) => {
       const p = e.target.dataset.plan;

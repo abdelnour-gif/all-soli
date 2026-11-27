@@ -361,6 +361,39 @@ def overview(days: int = Query(30, ge=1, le=365), lang: str = Depends(lang_q), c
     return out
 
 
+@app.get("/api/stores/{store_id}/orders")
+def list_orders(status: str | None = None, wilaya: int | None = None, courier: str | None = None,
+                q: str | None = Query(None, max_length=80), page: int = Query(1, ge=1, le=10000),
+                size: int = Query(25, ge=5, le=100), c: Ctx = Depends(ctx)):
+    d = c.data()
+    o = d.orders
+    if status:
+        o = o[o["status"] == status]
+    if wilaya:
+        o = o[o["wilaya"] == wilaya]
+    if courier:
+        o = o[o["courier"] == courier]
+    if q:
+        qq = q.strip()
+        from .reference import normalize_phone
+        ph = normalize_phone(qq)
+        mask = o["external_id"].str.contains(qq, case=False, regex=False, na=False)
+        mask |= o["customer_name"].fillna("").str.contains(qq, case=False, regex=False)
+        if ph:
+            mask |= o["phone"] == ph
+        o = o[mask]
+    o = o.sort_values("created_at", ascending=False)
+    total = int(len(o))
+    chunk = o.iloc[(page - 1) * size: page * size]
+    rows = [{"id": int(r.id), "external_id": r.external_id, "created_at": r.created_at, "status": r.status,
+             "customer": r.customer_name if isinstance(r.customer_name, str) else "", "phone": r.phone,
+             "wilaya": None if pd.isna(r.wilaya) else int(r.wilaya), "courier": r.courier, "total": float(r.total),
+             "product": r.main_sku, "items": int(r.n_items), "campaign": r.campaign, "source": r.source,
+             "delivery_type": r.delivery_type} for r in chunk.itertuples()]
+    return {"total": total, "page": page, "size": size, "rows": rows,
+            "couriers": sorted(c for c in d.orders["courier"].dropna().unique() if c and c != "—")}
+
+
 @app.get("/api/stores/{store_id}/insights")
 def get_insights(lang: str = Depends(lang_q), c: Ctx = Depends(ctx)):
     return insights_mod.generate(c.data(), lang, c.features)

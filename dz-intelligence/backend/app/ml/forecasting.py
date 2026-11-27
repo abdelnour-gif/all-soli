@@ -92,27 +92,43 @@ def _gbm_forecast(hist: pd.Series, horizon: int) -> np.ndarray:
     return _GBM().fit(hist).predict(hist, horizon)
 
 
-MODELS = {"seasonal_naive": _seasonal_naive, "dow_average": _dow_average, "gradient_boost": _gbm_forecast}
+def _ensemble(hist: pd.Series, horizon: int) -> np.ndarray:
+    """Equal-weight average of the seasonal profile and gradient boosting (reduces variance)."""
+    return 0.5 * _dow_average(hist, horizon) + 0.5 * _gbm_forecast(hist, horizon)
+
+
+MODELS = {"seasonal_naive": _seasonal_naive, "dow_average": _dow_average, "gradient_boost": _gbm_forecast,
+          "ensemble": _ensemble}
 
 
 def backtest(series: pd.Series, horizon: int = 14, folds: int = 3, models: list[str] | None = None) -> dict:
     """Rolling-origin evaluation. Returns per-model metrics and the residuals of each model."""
     n = len(series)
-    models = models or [m for m in MODELS if m != "gradient_boost" or n >= MIN_DAYS_GBM + horizon * folds]
+    gbm_ok = n >= MIN_DAYS_GBM + horizon * folds
+    models = models or [m for m in MODELS if m not in ("gradient_boost", "ensemble") or gbm_ok]
     results: dict[str, dict] = {}
-    for name in models:
-        ys, ps = [], []
-        for f in range(folds, 0, -1):
-            cut = n - f * horizon
-            if cut < MIN_DAYS_ANY:
-                continue
-            hist, test = series.iloc[:cut], series.iloc[cut:cut + horizon]
-            pred = MODELS[name](hist, len(test))
-            ys.append(test.to_numpy())
-            ps.append(pred)
-        if not ys:
+    preds: dict[str, list] = {}
+    truth: list = []
+    for f in range(folds, 0, -1):
+        cut = n - f * horizon
+        if cut < MIN_DAYS_ANY:
             continue
-        y, p = np.concatenate(ys), np.concatenate(ps)
+        hist, test = series.iloc[:cut], series.iloc[cut:cut + horizon]
+        truth.append(test.to_numpy())
+        fold = {}
+        for name in models:
+            if name == "ensemble":
+                continue
+            fold[name] = MODELS[name](hist, len(test))
+        if "ensemble" in models:  # reuse the component forecasts instead of refitting
+            fold["ensemble"] = 0.5 * fold.get("dow_average", _dow_average(hist, len(test))) + \
+                0.5 * fold.get("gradient_boost", _gbm_forecast(hist, len(test)))
+        for name, pr in fold.items():
+            preds.setdefault(name, []).append(pr)
+    for name in models:
+        if name not in preds:
+            continue
+        y, p = np.concatenate(truth), np.concatenate(preds[name])
         results[name] = {"wape": wape(y, p), "mae": mae(y, p), "bias": float((p - y).sum() / max(y.sum(), 1e-9)),
                          "_residuals": (y - p)}
     return results
