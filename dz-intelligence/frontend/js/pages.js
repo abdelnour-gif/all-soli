@@ -29,7 +29,7 @@
         </div>
         <div class="grid g-4">
           ${mini(t("predicted") + ` (${horizon} ${ar() ? "يوم" : "j"})`, metric === "sales" ? money(f.total) : num(f.total) + " " + t("orders"))}
-          ${mini(t("accuracy"), pct(f.accuracy) + ` <span class="faint" style="font-size:12px">(WAPE ${pct(f.metrics[f.model].wape, 1)})</span>`)}
+          ${mini(t("accuracy"), pct(f.accuracy) + (f.metrics[f.model] ? ` <span class="faint" style="font-size:12px">(WAPE ${pct(f.metrics[f.model].wape, 1)})</span>` : ` <span class="faint" style="font-size:12px">${ar() ? "تاريخ قصير" : "historique court"}</span>`))}
           ${mini(t("model"), esc(t("m_" + f.model)) + (f.improvement_vs_naive > 0 ? ` <span class="up" style="font-size:12px">+${Math.round(f.improvement_vs_naive * 100)}% vs baseline</span>` : ""))}
           ${mini(t("delivery_rate"), pct(f.expected_delivery_rate) + (f.expected_delivered_orders ? ` <span class="faint" style="font-size:12px">→ ${Math.round(f.expected_delivered_orders)} ${t("delivered")}</span>` : ""))}
         </div>

@@ -81,6 +81,10 @@ def _load(store_id: int, now: datetime | None) -> StoreData:
             df[col] = pd.to_datetime(df[col])
     spend["day"] = pd.to_datetime(spend["day"])
 
+    # id columns that are entirely NULL come back as object dtype: align types before joining
+    for df, col in ((orders, "customer_id"), (orders, "campaign_id"), (customers, "id"), (campaigns, "id"),
+                    (spend, "campaign_id")):
+        df[col] = pd.to_numeric(df[col], errors="coerce").astype("float64")
     orders = orders.merge(customers.rename(columns={"id": "customer_id", "name": "customer_name"}),
                           on="customer_id", how="left")
     orders = orders.merge(campaigns[["id", "name"]].rename(columns={"id": "campaign_id", "name": "campaign"}),

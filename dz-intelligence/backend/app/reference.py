@@ -132,7 +132,7 @@ def normalize_phone(value) -> str | None:
 
 
 def phone_operator(phone: str | None) -> str:
-    if not phone or len(phone) < 2:
+    if not isinstance(phone, str) or len(phone) < 2:
         return "unknown"
     return {"05": "ooredoo", "06": "mobilis", "07": "djezzy"}.get(phone[:2], "landline")
 

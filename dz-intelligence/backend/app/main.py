@@ -369,9 +369,12 @@ def overview(days: int = Query(30, ge=1, le=365), lang: str = Depends(lang_q), c
            "has_data": not d.orders.empty, "as_of": d.now,
            "data_range": [d.orders["created_at"].min(), d.orders["created_at"].max()] if not d.orders.empty else None}
     if "forecast" in c.features and not d.orders.empty:
-        fc = forecasting.store_forecast(d, horizon=7)
-        out["forecast"] = {"total": fc["total"], "next": fc["forecast"], "model": fc["model"],
-                           "accuracy": fc.get("accuracy"), "expected_sales": fc.get("expected_sales")}
+        try:
+            fc = forecasting.store_forecast(d, horizon=7)
+            out["forecast"] = {"total": fc["total"], "next": fc["forecast"], "model": fc["model"],
+                               "accuracy": fc.get("accuracy"), "expected_sales": fc.get("expected_sales")}
+        except Exception:
+            log.exception("overview forecast failed for store %s", c.store["id"])
     return out
 
 

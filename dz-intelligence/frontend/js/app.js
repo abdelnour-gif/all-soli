@@ -271,6 +271,7 @@
     try {
       await page(view);
     } catch (err) {
+      if (!view.isConnected) return; // the user already navigated elsewhere: ignore the stale render
       if (err.status === 402) view.innerHTML = lockedView(err.body?.detail?.plan);
       else if (err.status !== 401) { console.error(err); view.innerHTML = `<div class="card empty"><div class="big">⚠️</div>${t("error")}<div class="faint" style="margin-top:6px">${esc(err.message)}</div></div>`; }
     }

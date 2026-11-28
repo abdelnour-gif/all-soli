@@ -22,6 +22,14 @@ db.reset_engine(os.environ["DATABASE_URL"])
 from app.main import app  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Every test starts with a clean login/registration limiter (the limiter itself is tested separately)."""
+    import app.main as m
+    m._login_attempts.clear()
+    yield
+
+
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
@@ -246,3 +254,43 @@ def test_status_reimport_keeps_courier_and_ignores_product_reference(client, aut
     assert rep["updated"] == 1
     rows = client.get(f"/api/stores/{sid}/orders", headers=h2).json()["rows"]
     assert rows[0]["status"] == "delivered" and rows[0]["courier"] == "Courier X"
+
+
+@pytest.mark.parametrize("days,per_day", [(1, 3), (10, 2), (25, 4), (30, 5), (45, 3), (90, 2)])
+def test_every_endpoint_works_for_young_and_small_stores(client, days, per_day):
+    """A merchant's first upload can be tiny: no endpoint may fail, whatever the history length."""
+    from app.demo import generate
+    r = client.post("/api/auth/register", json={"email": f"young{days}@test.dz", "password": "password123"})
+    h, sid = {"Authorization": f"Bearer {r.json()['token']}"}, r.json()["store_id"]
+    client.post(f"/api/stores/{sid}/plan", json={"plan": "business"}, headers=h)
+    orders, products, spend, reviews = generate(days=days, base_orders=per_day, seed=days)
+    for kind, df in (("products", products), ("orders", orders), ("ads", spend), ("reviews", reviews.head(20))):
+        buf = io.BytesIO(df.to_csv(index=False).encode("utf-8"))
+        rep = client.post(f"/api/stores/{sid}/import", data={"kind": kind}, files={"file": (f"{kind}.csv", buf, "text/csv")}, headers=h)
+        assert rep.status_code == 200, (kind, rep.text)
+    for ep in ("overview?days=30", "insights?lang=ar", "insights?lang=fr", "forecast?horizon=14", "forecast?metric=sales",
+               "products", "wilayas", "delivery", "risk", "customers", "ads", "profit", "reviews", "models", "orders",
+               "report.csv"):
+        resp = client.get(f"/api/stores/{sid}/{ep}", headers=h)
+        assert resp.status_code == 200, (days, ep, resp.text[:300])
+    for q in ("كم بعت هذا الأسبوع؟", "توقع الأسبوع القادم", "ما أفضل شركة توصيل؟", "Quel est mon bénéfice ?", "نصيحة"):
+        resp = client.post(f"/api/stores/{sid}/assistant", headers=h, json={"question": q})
+        assert resp.status_code == 200 and resp.json()["answer"], (days, q)
+
+
+def test_minimal_file_windows_arabic_encoding_all_endpoints(client):
+    """Only order id, date, product, price — no phone, wilaya, courier, status, cost — saved as cp1256."""
+    r = client.post("/api/auth/register", json={"email": "minimal@test.dz", "password": "password123"})
+    h, sid = {"Authorization": f"Bearer {r.json()['token']}"}, r.json()["store_id"]
+    client.post(f"/api/stores/{sid}/plan", json={"plan": "business"}, headers=h)
+    lines = ["رقم الطلب;التاريخ;المنتج;السعر"] + [f"M-{i};{(i % 28) + 1:02d}/10/2026;{['ساعة', 'حقيبة', 'عطر'][i % 3]};{1500 + i * 10}" for i in range(120)]
+    raw = "\r\n".join(lines).encode("cp1256")
+    rep = client.post(f"/api/stores/{sid}/import", data={"kind": "orders"}, headers=h,
+                      files={"file": ("export.csv", io.BytesIO(raw), "text/csv")})
+    assert rep.status_code == 200 and rep.json()["created"] == 120, rep.text
+    for ep in ("overview?days=90", "insights?lang=ar", "forecast", "products", "wilayas", "delivery", "risk",
+               "customers", "ads", "profit", "reviews", "models", "orders", "report.csv"):
+        resp = client.get(f"/api/stores/{sid}/{ep}", headers=h)
+        assert resp.status_code == 200, (ep, resp.text[:300])
+    a = client.post(f"/api/stores/{sid}/assistant", headers=h, json={"question": "واش ندير باش نزيد الربح؟"})
+    assert a.status_code == 200

@@ -116,7 +116,7 @@ def generate(days: int = 365, end: date | None = None, seed: int = 7, base_order
     for p in PRODUCTS:
         windows = []
         for _ in range(rng.integers(3, 7)):
-            s = start + timedelta(days=int(rng.integers(0, days - 10)))
+            s = start + timedelta(days=int(rng.integers(0, max(days - 10, 1))))
             windows.append((s, s + timedelta(days=int(rng.integers(5, 11))), float(rng.choice([0.1, 0.15, 0.2, 0.25]))))
         promos[p[0]] = windows
 

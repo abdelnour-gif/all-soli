@@ -148,6 +148,15 @@ def forecast(series: pd.Series, horizon: int = 14, history_days: int = 60) -> di
 
     bt_h = min(horizon, 14)
     results = backtest(series, horizon=bt_h)
+    if not results:  # short history: shrink the back-test window until at least one fold fits
+        results = backtest(series, horizon=min(bt_h, 7), folds=max(1, (n - MIN_DAYS_ANY) // 7),
+                           models=["seasonal_naive", "dow_average"])
+    if not results:
+        level = float(series.iloc[-28:].mean())
+        return {"model": "mean", "reliable": False, "note": "not_enough_history", "history": hist_out,
+                "forecast": [{"date": d.strftime("%Y-%m-%d"), "value": level, "lower": 0.0, "upper": level * 2}
+                             for d in idx], "metrics": {}, "total": level * horizon, "accuracy": None,
+                "improvement_vs_naive": 0.0}
     best = min(results, key=lambda m: (np.nan_to_num(results[m]["wape"], nan=9e9)))
     pred = MODELS[best](series, horizon)
     resid = results[best]["_residuals"]
